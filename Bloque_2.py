@@ -53,3 +53,60 @@ tipos_evento = sorted(eventos["tipo_evento"].unique())
 
 # Puesto de cada jugador en el ranking de valor de mercado (1 = el más caro)
 jugadores["ranking_valor"] = jugadores["valor_mercado"].rank(ascending=False, method="min").astype(int)
+
+# =============================================================================
+# ANÁLISIS 1. Ventanas de partidos
+# =============================================================================
+st.header("Análisis 1. Ventanas de partidos")
+
+# -----------------------------------------------------------------------------
+# Ejercicio 1. Eventos de un partido
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 1")
+
+nombre_elegido = st.sidebar.selectbox(
+    "Partido",
+    options=partidos.sort_values("index_partido")["nombre_partido"],
+    index=0
+)
+
+datos_partido = partidos[partidos["nombre_partido"] == nombre_elegido].iloc[0]
+num_partido = int(datos_partido["index_partido"])
+ev_partido = eventos[eventos["index_partido"] == num_partido].sort_values("minuto_evento").copy()
+
+st.subheader(f"1. Eventos del partido {datos_partido['nombre_partido']}")
+
+c1, c2, c3 = st.columns(3)
+c1.metric("Resultado", f"{datos_partido['marcador_local']} - {datos_partido['marcador_visitante']}")
+c2.metric("Ronda", datos_partido["ronda"])
+c3.metric("Eventos", len(ev_partido))
+
+# Cada evento es una barra. En el eje horizontal va el minuto con el jugador, ordenado por tiempo,
+# y el color es el tipo de evento. En el hover se ve el jugador, el minuto y la selección.
+ev_partido["evento"] = ev_partido["minuto_evento"].astype(str) + "' " + ev_partido["nombre_jugador"]
+ev_partido["n"] = 1
+# Si no fijamos el orden, Plotly agrupa las categorías del eje X por color en vez de por minuto
+orden_eventos = ev_partido["evento"].drop_duplicates().tolist()
+
+fig1 = px.bar(
+    ev_partido,
+    x="evento",
+    y="n",
+    color="tipo_evento",
+    hover_data={"nombre_jugador": True, "minuto_evento": True, "seleccion_evento": True,
+                "evento": False, "n": False},
+    category_orders={"evento": orden_eventos, "tipo_evento": tipos_evento},
+    title="Eventos del partido por minuto",
+    labels={
+        "evento": "Minuto y jugador",
+        "n": "Eventos",
+        "tipo_evento": "Tipo de evento",
+        "nombre_jugador": "Jugador",
+        "minuto_evento": "Minuto",
+        "seleccion_evento": "Selección"
+    }
+)
+fig1.update_yaxes(dtick=1)
+st.plotly_chart(fig1)
+
+st.dataframe(ev_partido[["minuto_evento", "tipo_evento", "nombre_jugador", "seleccion_evento"]])
