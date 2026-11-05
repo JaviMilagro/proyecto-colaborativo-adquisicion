@@ -110,3 +110,74 @@ fig1.update_yaxes(dtick=1)
 st.plotly_chart(fig1)
 
 st.dataframe(ev_partido[["minuto_evento", "tipo_evento", "nombre_jugador", "seleccion_evento"]])
+
+# -----------------------------------------------------------------------------
+# Ejercicio 2. Densidad de eventos a lo largo del partido (mapa de calor)
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 2")
+
+tipo_elegido = st.sidebar.selectbox(
+    "Tipo de evento",
+    options=["Todos"] + tipos_evento,
+    index=1 + tipos_evento.index("Goal")
+)
+ronda_min, ronda_max = st.sidebar.slider(
+    "Rondas (1 = grupos, 7 = final)",
+    min_value=1,
+    max_value=7,
+    value=(1, 7)
+)
+tamano = st.sidebar.slider(
+    "Tamaño del intervalo (minutos)",
+    min_value=5,
+    max_value=15,
+    value=15,
+    step=5
+)
+
+st.subheader(f"2. Densidad de eventos: {tipo_elegido}, rondas de {rondas[ronda_min - 1]} a {rondas[ronda_max - 1]}")
+
+# Quitamos los penaltis de la tanda porque están todos en el minuto 121 y no son tiempo de juego
+vista = eventos[~eventos["tipo_evento"].str.startswith("Penalty Shootout")
+                & eventos["num_ronda"].between(ronda_min, ronda_max)].copy()
+if tipo_elegido != "Todos":
+    vista = vista[vista["tipo_evento"] == tipo_elegido]
+
+# Agrupamos los minutos en intervalos y contamos los eventos de cada intervalo y tipo.
+# La tabla tiene un tipo de evento por fila y un intervalo por columna (los huecos son 0)
+vista["intervalo"] = (vista["minuto_evento"] - 1) // tamano * tamano + tamano
+densidad = pd.crosstab(vista["tipo_evento"], vista["intervalo"])
+densidad.columns = [f"{c - tamano + 1}-{c}" for c in densidad.columns]
+
+# Mapa de calor: cada celda es un intervalo de un tipo de evento y el color indica cuántos hay
+fig2 = px.imshow(
+    densidad,
+    text_auto=True,
+    aspect="auto",
+    color_continuous_scale="YlOrRd",
+    title=f"Eventos por intervalo de {tamano} minutos",
+    labels={
+        "x": "Minutos del partido",
+        "y": "Tipo de evento",
+        "color": "Eventos"
+    }
+)
+st.plotly_chart(fig2)
+
+# Primera parte, segunda parte y prórroga.
+# Los minutos > 90 en partidos sin prórroga son descuento de la segunda parte
+primera = (vista["minuto_evento"] <= 45).sum()
+segunda = (vista["minuto_evento"].between(46, 90)
+           | ((vista["minuto_evento"] > 90) & (vista["prorroga"] == "NO"))).sum()
+prorroga = ((vista["minuto_evento"] > 90) & (vista["prorroga"] == "SI")).sum()
+
+c1, c2, c3 = st.columns(3)
+c1.metric("Primera parte", primera)
+c2.metric("Segunda parte", segunda)
+c3.metric("Prórroga", prorroga)
+
+# Conclusiones (goles, todas las rondas, intervalos de 15 minutos):
+# - El intervalo con más goles es el 76-90 (74 goles) y hay otro pico antes del descanso (31-45).
+# - En la segunda parte hay más goles que en la primera (172 frente a 126), así que las segundas
+#   partes son más "entretenidas".
+# - En la prórroga hay pocos eventos porque solo 9 partidos llegaron a ella.
