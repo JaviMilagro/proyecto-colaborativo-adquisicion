@@ -409,3 +409,81 @@ st.plotly_chart(fig5)
 #   de mercado que aprovecharon muy bien sus minutos. Solo 7 de los 15 están entre los 100 más caros.
 # - Por eso los jugadores más valiosos no siempre coinciden con los que mejor rendimiento han dado.
 # - Si se baja el mínimo de minutos el top se llena de suplentes con un gol, por eso hace falta el mínimo.
+
+# -----------------------------------------------------------------------------
+# Ejercicio 6. Minutos jugados, calificación media y valor de mercado
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 6")
+
+sel6 = st.sidebar.selectbox(
+    "Selección",
+    options=["Todas"] + selecciones,
+    index=0,
+    key="sel6"
+)
+pos6 = st.sidebar.selectbox(
+    "Posición",
+    options=["Todas"] + posiciones,
+    index=0,
+    key="pos6"
+)
+
+# Solo los que han jugado, porque los que no han jugado no tienen calificación
+j6 = jugadores[jugadores["minutos_jugados"] > 0].copy()
+if sel6 != "Todas":
+    j6 = j6[j6["seleccion_nacional"] == sel6]
+if pos6 != "Todas":
+    j6 = j6[j6["posicion"] == pos6]
+j6["ha_marcado"] = "No ha marcado"
+j6.loc[j6["goles"] > 0, "ha_marcado"] = "Ha marcado"
+
+texto_sel6 = "todas las selecciones" if sel6 == "Todas" else sel6
+texto_pos6 = "todas las posiciones" if pos6 == "Todas" else pos6
+st.subheader(f"6. Minutos, calificación y valor de mercado ({texto_sel6}, {texto_pos6})")
+
+fig6 = px.scatter(
+    j6,
+    x="minutos_jugados",
+    y="calificacion_media",
+    color="ha_marcado",
+    size="valor_mercado",
+    size_max=40,
+    hover_data=["nombre_jugador", "seleccion_nacional", "posicion", "goles", "valor_mercado"],
+    color_discrete_map={"Ha marcado": "#ff7f0e", "No ha marcado": "#1f77b4"},
+    category_orders={"ha_marcado": ["Ha marcado", "No ha marcado"]},
+    title="Minutos jugados, calificación media y valor de mercado (tamaño de la burbuja)",
+    labels={
+        "minutos_jugados": "Minutos jugados",
+        "calificacion_media": "Calificación media",
+        "ha_marcado": "",
+        "valor_mercado": "Valor (M€)",
+        "nombre_jugador": "Jugador",
+        "seleccion_nacional": "Selección",
+        "posicion": "Posición",
+        "goles": "Goles"
+    }
+)
+st.plotly_chart(fig6)
+
+# Sobrerrendimiento: están en el 25 % más barato y en el 10 % con mejor nota
+# Infrarrendimiento: están en el 10 % más caro y por debajo de la nota mediana
+# (solo jugadores con 180 minutos o más; los cortes de valor son de todo el Mundial y los de nota
+# del grupo que se está viendo)
+j6_180 = j6[j6["minutos_jugados"] >= 180]
+sobre = j6_180[(j6_180["valor_mercado"] <= jugadores["valor_mercado"].quantile(0.25))
+               & (j6_180["calificacion_media"] >= j6_180["calificacion_media"].quantile(0.9))]
+infra = j6_180[(j6_180["valor_mercado"] >= jugadores["valor_mercado"].quantile(0.9))
+               & (j6_180["calificacion_media"] <= j6_180["calificacion_media"].median())]
+columnas = ["nombre_jugador", "seleccion_nacional", "posicion", "valor_mercado", "calificacion_media", "goles"]
+
+c1, c2 = st.columns(2)
+c1.metric("Casos de sobrerrendimiento", len(sobre))
+c2.metric("Casos de infrarrendimiento", len(infra))
+c1.dataframe(sobre[columnas].sort_values("calificacion_media", ascending=False))
+c2.dataframe(infra[columnas].sort_values("valor_mercado", ascending=False))
+
+# Conclusiones:
+# - Los que han marcado tienden a estar en la parte alta: marcar sube mucho la calificación.
+# - Hay burbujas grandes (jugadores caros) con muchos minutos y notas medias: infrarrendimiento.
+# - Y burbujas pequeñas con notas altas: sobrerrendimiento (las tablas de debajo del gráfico).
+
