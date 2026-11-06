@@ -243,3 +243,77 @@ c2.plotly_chart(fig3b)
 
 # Nota: en el dataset de eventos no hay goles en propia puerta como tipo aparte, así que todos
 # los goles cuentan para la selección del jugador que los marca.
+
+# =============================================================================
+# ANÁLISIS 2. Rendimiento de jugadores clave
+# =============================================================================
+st.header("Análisis 2. Rendimiento de jugadores clave")
+
+# -----------------------------------------------------------------------------
+# Ejercicio 4. Valor de mercado frente a calificación media
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 4")
+
+sel4 = st.sidebar.selectbox(
+    "Selección",
+    options=["Todas"] + selecciones,
+    index=0,
+    key="sel4"
+)
+pj_min, pj_max = st.sidebar.slider(
+    "Partidos jugados",
+    min_value=1,
+    max_value=int(jugadores["partidos_jugados"].max()),
+    value=(1, int(jugadores["partidos_jugados"].max())),
+    key="pj4"
+)
+pos4 = st.sidebar.selectbox(
+    "Posición",
+    options=["Todas"] + posiciones,
+    index=0,
+    key="pos4"
+)
+
+# Solo jugadores con al menos 180 minutos
+vista4 = jugadores[(jugadores["minutos_jugados"] >= 180)
+                   & jugadores["partidos_jugados"].between(pj_min, pj_max)]
+if sel4 != "Todas":
+    vista4 = vista4[vista4["seleccion_nacional"] == sel4]
+if pos4 != "Todas":
+    vista4 = vista4[vista4["posicion"] == pos4]
+
+texto_sel4 = "todas las selecciones" if sel4 == "Todas" else sel4
+texto_pos4 = "todas las posiciones" if pos4 == "Todas" else pos4
+st.subheader(f"4. Valor de mercado y calificación media ({texto_sel4}, {texto_pos4})")
+
+c1, c2 = st.columns(2)
+c1.metric("Jugadores", len(vista4))
+if len(vista4) > 2:
+    c2.metric("Correlación", f"{vista4['valor_mercado'].corr(vista4['calificacion_media']):.2f}")
+
+fig4 = px.scatter(
+    vista4,
+    x="valor_mercado",
+    y="calificacion_media",
+    color="posicion",
+    hover_data=["nombre_jugador", "seleccion_nacional", "club_jugador", "partidos_jugados", "minutos_jugados"],
+    category_orders={"posicion": posiciones},
+    title="Valor de mercado y calificación media (180 minutos o más)",
+    labels={
+        "valor_mercado": "Valor de mercado (M€)",
+        "calificacion_media": "Calificación media",
+        "posicion": "Posición",
+        "nombre_jugador": "Jugador",
+        "seleccion_nacional": "Selección",
+        "club_jugador": "Club",
+        "partidos_jugados": "Partidos",
+        "minutos_jugados": "Minutos"
+    }
+)
+st.plotly_chart(fig4)
+
+# Conclusiones:
+# - Con los 537 jugadores con 180 minutos o más la correlación es 0.32: positiva pero débil.
+#   Los jugadores caros suelen tener algo mejor nota, pero el valor explica poco de la calificación.
+# - Por posiciones es más fuerte en delanteros (0.41) y más débil en porteros (0.18).
+# - Hay muchos jugadores baratos con notas por encima de 7.
