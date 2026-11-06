@@ -181,3 +181,65 @@ c3.metric("Prórroga", prorroga)
 # - En la segunda parte hay más goles que en la primera (172 frente a 126), así que las segundas
 #   partes son más "entretenidas".
 # - En la prórroga hay pocos eventos porque solo 9 partidos llegaron a ella.
+
+# -----------------------------------------------------------------------------
+# Ejercicio 3. Eventos a favor y en contra de una selección
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 3")
+
+seleccion = st.sidebar.selectbox(
+    "Selección",
+    options=selecciones,
+    index=selecciones.index("Spain")
+)
+
+st.subheader(f"3. Eventos a favor y en contra de {seleccion}")
+
+# Todos los eventos de los partidos de la selección.
+# Si el jugador es de la selección el evento es "A favor" y si es del rival "En contra"
+ev_sel = eventos[(eventos["seleccion_local"] == seleccion) | (eventos["seleccion_visitante"] == seleccion)].copy()
+ev_sel["lado"] = "En contra"
+ev_sel.loc[ev_sel["seleccion_evento"] == seleccion, "lado"] = "A favor"
+
+c1, c2, c3 = st.columns(3)
+c1.metric("Partidos", ev_sel["index_partido"].nunique())
+c2.metric("Goles a favor", ((ev_sel["lado"] == "A favor") & (ev_sel["tipo_evento"] == "Goal")).sum())
+c3.metric("Goles en contra", ((ev_sel["lado"] == "En contra") & (ev_sel["tipo_evento"] == "Goal")).sum())
+
+conteo_sel = ev_sel.groupby(["lado", "tipo_evento"], as_index=False).agg(eventos=("index_evento", "count"))
+
+# Gráfico circular en dos niveles (sunburst): el anillo interior separa a favor y en contra,
+# y el exterior reparte cada lado por tipo de evento. En el hover se ve el número exacto.
+fig3 = px.sunburst(
+    conteo_sel,
+    path=["lado", "tipo_evento"],
+    values="eventos",
+    color="lado",
+    color_discrete_map={"A favor": "#2ca02c", "En contra": "#d62728"},
+    title=f"Eventos de {seleccion} en el Mundial: a favor y en contra"
+)
+fig3.update_traces(textinfo="label+value")
+
+# Como apoyo, el mismo reparto en barras para comparar los tipos de evento de un vistazo
+fig3b = px.bar(
+    conteo_sel,
+    x="tipo_evento",
+    y="eventos",
+    color="lado",
+    barmode="group",
+    color_discrete_map={"A favor": "#2ca02c", "En contra": "#d62728"},
+    category_orders={"lado": ["A favor", "En contra"]},
+    title=f"Eventos de {seleccion} por tipo",
+    labels={
+        "tipo_evento": "Tipo de evento",
+        "eventos": "Eventos",
+        "lado": ""
+    }
+)
+
+c1, c2 = st.columns(2)
+c1.plotly_chart(fig3)
+c2.plotly_chart(fig3b)
+
+# Nota: en el dataset de eventos no hay goles en propia puerta como tipo aparte, así que todos
+# los goles cuentan para la selección del jugador que los marca.
