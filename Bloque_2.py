@@ -317,3 +317,95 @@ st.plotly_chart(fig4)
 #   Los jugadores caros suelen tener algo mejor nota, pero el valor explica poco de la calificación.
 # - Por posiciones es más fuerte en delanteros (0.41) y más débil en porteros (0.18).
 # - Hay muchos jugadores baratos con notas por encima de 7.
+
+# -----------------------------------------------------------------------------
+# Ejercicio 5. Métricas por minuto y top 15
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 5")
+
+metricas = ["goles/minuto", "goles+asistencias/minuto", "asistencias/minuto", "goles_concedidos/minuto",
+            "tarjetas_amarillas/minuto", "tarjetas_rojas/minuto", "metrica_agregada"]
+metrica = st.sidebar.selectbox(
+    "Métrica",
+    options=metricas,
+    index=len(metricas) - 1
+)
+min_minutos = st.sidebar.slider(
+    "Minutos mínimos jugados",
+    min_value=30,
+    max_value=600,
+    value=180,
+    step=30
+)
+
+# Ponemos un mínimo de minutos porque si no un jugador que marca en su único minuto sale el primero
+j5 = jugadores[jugadores["minutos_jugados"] >= min_minutos].copy()
+# Los goles concedidos solo son de porteros; en el resto se toman como 0
+j5["goles_concedidos"] = j5["goles_concedidos"].fillna(0)
+
+j5["goles/minuto"] = j5["goles"] / j5["minutos_jugados"]
+j5["goles+asistencias/minuto"] = (j5["goles"] + j5["asistencias"]) / j5["minutos_jugados"]
+j5["asistencias/minuto"] = j5["asistencias"] / j5["minutos_jugados"]
+j5["goles_concedidos/minuto"] = j5["goles_concedidos"] / j5["minutos_jugados"]
+j5["tarjetas_amarillas/minuto"] = j5["tarjetas_amarillas"] / j5["minutos_jugados"]
+j5["tarjetas_rojas/minuto"] = j5["tarjetas_rojas"] / j5["minutos_jugados"]
+
+# Métrica agregada: lo bueno suma y lo malo resta. El gol es lo que más pesa, la asistencia algo
+# menos, y las tarjetas y los goles concedidos restan (la roja más que la amarilla porque deja al
+# equipo con 10). Se multiplica por 90 para que quede como "por partido".
+j5["metrica_agregada"] = (1.0 * j5["goles/minuto"]
+                          + 0.5 * j5["goles+asistencias/minuto"]
+                          + 0.5 * j5["asistencias/minuto"]
+                          - 0.5 * j5["goles_concedidos/minuto"]
+                          - 0.2 * j5["tarjetas_amarillas/minuto"]
+                          - 1.0 * j5["tarjetas_rojas/minuto"]) * 90
+
+# En las métricas malas el mejor es el que tiene el valor más bajo
+if metrica in ["goles_concedidos/minuto", "tarjetas_amarillas/minuto", "tarjetas_rojas/minuto"]:
+    if metrica == "goles_concedidos/minuto":
+        j5 = j5[j5["posicion"] == "GK"]  # solo tiene sentido para porteros
+    top = j5.sort_values(metrica).head(15)
+    top = top.sort_values(metrica, ascending=False)
+else:
+    top = j5.sort_values(metrica, ascending=False).head(15)
+    top = top.sort_values(metrica)
+
+# El puesto en el ranking de valor va en el nombre, por ejemplo "Kylian Mbappe (3º en valor)"
+top["jugador"] = top["nombre_jugador"] + " (" + top["ranking_valor"].astype(str) + "º en valor)"
+
+st.subheader(f"5. Top 15 en {metrica} (mínimo {min_minutos} minutos)")
+
+c1, c2 = st.columns(2)
+c1.metric("Jugadores del top 15 entre los 100 más caros", (top["ranking_valor"] <= 100).sum())
+c2.metric("Mejor puesto en valor del top 15", f"{top['ranking_valor'].min()}º")
+
+# Barras horizontales ordenadas por la métrica (el mejor arriba). Sin category_orders Plotly
+# agruparía los jugadores por posición y se perdería el orden del ranking
+fig5 = px.bar(
+    top,
+    x=metrica,
+    y="jugador",
+    color="posicion",
+    orientation="h",
+    hover_data=["seleccion_nacional", "minutos_jugados", "goles", "asistencias", "valor_mercado"],
+    category_orders={"jugador": top["jugador"].tolist()[::-1], "posicion": posiciones},
+    title=f"Top 15 en {metrica} y su puesto en el ranking de valor de mercado",
+    labels={
+        "jugador": "Jugador",
+        "posicion": "Posición",
+        metrica: metrica,
+        "seleccion_nacional": "Selección",
+        "minutos_jugados": "Minutos",
+        "goles": "Goles",
+        "asistencias": "Asistencias",
+        "valor_mercado": "Valor (M€)"
+    }
+)
+fig5.update_layout(height=550)
+st.plotly_chart(fig5)
+
+# Conclusiones (métrica agregada, mínimo 180 minutos):
+# - En el top 15 salen estrellas como Mbappé, Haaland o Messi, pero también jugadores con poco valor
+#   de mercado que aprovecharon muy bien sus minutos. Solo 7 de los 15 están entre los 100 más caros.
+# - Por eso los jugadores más valiosos no siempre coinciden con los que mejor rendimiento han dado.
+# - Si se baja el mínimo de minutos el top se llena de suplentes con un gol, por eso hace falta el mínimo.
