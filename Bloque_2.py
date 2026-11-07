@@ -487,3 +487,149 @@ c2.dataframe(infra[columnas].sort_values("valor_mercado", ascending=False))
 # - Hay burbujas grandes (jugadores caros) con muchos minutos y notas medias: infrarrendimiento.
 # - Y burbujas pequeñas con notas altas: sobrerrendimiento (las tablas de debajo del gráfico).
 
+# =============================================================================
+# ANÁLISIS 3. Impacto arbitral
+# =============================================================================
+st.header("Análisis 3. Impacto arbitral")
+
+# Contamos cada tipo de evento por partido. Los partidos sin eventos de un tipo no salen en el
+# conteo, por eso hacemos el merge desde partidos y rellenamos con 0
+conteo = eventos.groupby(["index_partido", "tipo_evento"]).size().unstack(fill_value=0).reset_index()
+p3 = partidos.merge(conteo, on="index_partido", how="left")
+for col in ["Goal", "Yellow Card", "Red Card", "VAR Review"]:
+    p3[col] = p3[col].fillna(0)
+p3["tarjetas"] = p3["Yellow Card"] + p3["Red Card"]
+
+
+# -----------------------------------------------------------------------------
+# Ejercicio 7. Tarjetas por partido según la ronda
+# -----------------------------------------------------------------------------
+st.subheader("7. Tarjetas por partido según la ronda")
+
+# Box plot de tarjetas por partido para cada ronda. Con points="all" se pinta además cada
+# partido como un punto, y en el hover se ve qué partido es y quién lo arbitró
+fig7 = px.box(
+    p3,
+    x="ronda",
+    y="tarjetas",
+    color="ronda",
+    points="all",
+    hover_data=["nombre_partido", "arbitro_partido", "Yellow Card", "Red Card"],
+    category_orders={"ronda": rondas},
+    title="Distribución de tarjetas por partido en cada ronda",
+    labels={
+        "tarjetas": "Tarjetas por partido",
+        "ronda": "Ronda",
+        "nombre_partido": "Partido",
+        "arbitro_partido": "Árbitro",
+        "Yellow Card": "Amarillas",
+        "Red Card": "Rojas"
+    }
+)
+fig7.update_layout(showlegend=False)
+st.plotly_chart(fig7)
+
+resumen_ronda = p3.groupby("num_ronda").agg(
+    ronda=("ronda", "first"),
+    partidos=("tarjetas", "count"),
+    media=("tarjetas", "mean"),
+    mediana=("tarjetas", "median"),
+    maximo=("tarjetas", "max")
+).round(2)
+st.dataframe(resumen_ronda)
+
+# Conclusiones:
+# - La mediana está entre 2 y 3 tarjetas por partido en casi todas las rondas, así que no se ve
+#   un cambio claro de criterio al avanzar la competición.
+# - La final es el partido con más tarjetas (8) pero es un solo partido, igual que el tercer puesto (0),
+#   así que no se pueden sacar conclusiones generales de esas rondas.
+
+
+# -----------------------------------------------------------------------------
+# Ejercicio 8. Índice de Intervención Arbitral
+# -----------------------------------------------------------------------------
+st.sidebar.header("Ejercicio 8")
+
+ronda_min8, ronda_max8 = st.sidebar.slider(
+    "Rondas (1 = grupos, 7 = final)",
+    min_value=1,
+    max_value=7,
+    value=(1, 7),
+    key="rondas8"
+)
+sel8 = st.sidebar.selectbox(
+    "Selección",
+    options=["Todas"] + selecciones,
+    index=0,
+    key="sel8"
+)
+
+# Índice por partido: amarilla = 1, roja = 3, revisión VAR = 1, gol = 0.2
+p3["indice"] = p3["Yellow Card"] * 1 + p3["Red Card"] * 3 + p3["VAR Review"] * 1 + p3["Goal"] * 0.2
+
+# El partido 53 (Scotland - Brazil) tiene el árbitro "Desconocido" desde el Bloque 1, así que no se
+# puede atribuir a ningún árbitro y lo dejamos fuera de este ejercicio
+vista8 = p3[p3["num_ronda"].between(ronda_min8, ronda_max8) & (p3["arbitro_partido"] != "Desconocido")]
+if sel8 != "Todas":
+    vista8 = vista8[(vista8["seleccion_local"] == sel8) | (vista8["seleccion_visitante"] == sel8)]
+
+texto_sel8 = "todas las selecciones" if sel8 == "Todas" else sel8
+st.subheader(f"8. Índice de Intervención Arbitral ({texto_sel8})")
+
+# Juntamos en una tabla los puntos de cada partido y la media de cada árbitro.
+# La media se pinta con otro color y más grande para distinguirla
+puntos = vista8[["arbitro_partido", "indice", "nombre_partido"]].copy()
+puntos["tipo"] = "Partido"
+puntos["tamano"] = 1
+
+medias = vista8.groupby("arbitro_partido", as_index=False).agg(indice=("indice", "mean"))
+medias["nombre_partido"] = "Media del árbitro"
+medias["tipo"] = "Media"
+medias["tamano"] = 3
+
+grafico8 = pd.concat([puntos, medias])
+# Ordenamos los árbitros por su media (el más severo arriba)
+orden = medias.sort_values("indice", ascending=False)["arbitro_partido"].tolist()
+
+fig8 = px.scatter(
+    grafico8,
+    x="indice",
+    y="arbitro_partido",
+    color="tipo",
+    size="tamano",
+    size_max=14,
+    hover_data={"nombre_partido": True, "tamano": False, "indice": ":.2f"},
+    category_orders={"arbitro_partido": orden, "tipo": ["Partido", "Media"]},
+    title="Índice de cada partido y media de cada árbitro",
+    labels={
+        "indice": "Índice de Intervención Arbitral",
+        "arbitro_partido": "Árbitro",
+        "tipo": "",
+        "nombre_partido": "Partido"
+    }
+)
+# La altura crece con el número de árbitros para que se lean todos los nombres
+fig8.update_layout(height=max(400, 22 * len(orden) + 150))
+st.plotly_chart(fig8)
+
+# Para una selección: árbitros más y menos severos y si alguno se repite
+if sel8 != "Todas" and len(vista8) > 0:
+    arb_sel = vista8.groupby("arbitro_partido").agg(
+        partidos=("indice", "count"),
+        indice_medio=("indice", "mean")
+    ).sort_values("indice_medio", ascending=False).round(2)
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Árbitro más severo", arb_sel.index[0])
+    c2.metric("Árbitro menos severo", arb_sel.index[-1])
+    c3.metric("Árbitros que repiten", (arb_sel["partidos"] > 1).sum())
+    st.dataframe(arb_sel)
+
+# Conclusiones:
+# - La mayoría de árbitros tiene una media de entre 2 y 5 puntos por partido.
+# - Los que más intervienen (Cristián Garay, Alejandro José Hernández) solo han pitado un partido,
+#   así que su media depende de un único encuentro.
+# - De los que han pitado varios partidos, Wilton Sampaio y Slavko Vincic son de los más severos,
+#   y Drew Fischer y Clément Turpin de los menos.
+# - El índice sube en las eliminatorias y sobre todo en la final, en parte porque hay más goles y VAR.
+# - Por ejemplo, con España el más severo fue Slavko Vincic y Espen Eskås le pitó más de un partido.
