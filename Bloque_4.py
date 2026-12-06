@@ -581,3 +581,110 @@ with pestana_ligas:
     # - Las plantillas de la API incluyen a todos los jugadores inscritos durante la temporada
     #   (también canteranos), por eso las ligas suman 3.232 jugadores. Si un jugador cambió de liga
     #   en el mercado de invierno la API lo da en una sola, así que no se cuenta dos veces.
+
+# =============================================================================
+# EJERCICIOS 6 y 7. Estadios del Mundial en el mapa
+# =============================================================================
+with pestana_mapa:
+    st.header("Estadios del Mundial 2026")
+
+    opciones = ["Todas las rondas"] + list(RONDAS.values())
+    ronda_elegida = st.selectbox("Ronda", opciones)
+
+    # Partidos y goles de cada estadio. Los goles son los del marcador (90 minutos y prórroga);
+    # los de las tandas de penaltis no cuentan como goles del partido.
+    partidos["goles"] = partidos["marcador_local"] + partidos["marcador_visitante"]
+    totales = partidos.groupby("estadio").agg(partidos=("goles", "size"), goles=("goles", "sum"))
+
+    if ronda_elegida == "Todas las rondas":
+        de_la_ronda = partidos
+    else:
+        de_la_ronda = partidos[partidos["ronda_es"] == ronda_elegida]
+    resumen = de_la_ronda.groupby("estadio").agg(partidos=("goles", "size"), goles=("goles", "sum"))
+
+    # Unimos con las coordenadas. Con how="left" se quedan los 16 estadios aunque en la ronda
+    # elegida no tengan partidos; en ese caso ponemos 0.
+    mapa = estadios.merge(resumen, on="estadio", how="left")
+    mapa[["partidos", "goles"]] = mapa[["partidos", "goles"]].fillna(0).astype(int)
+    mapa["goles_por_partido"] = (mapa["goles"] / mapa["partidos"]).round(2)
+    con_partidos = mapa[mapa["partidos"] > 0]
+    sin_partidos = mapa[mapa["partidos"] == 0]
+
+    # Si OpenStreetMap no hubiera encontrado algún estadio lo avisamos en vez de quitarlo sin más
+    if estadios["latitud"].isna().any():
+        st.warning("No se han encontrado las coordenadas de: "
+                   + ", ".join(estadios[estadios["latitud"].isna()]["nombre_busqueda"]))
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Estadios con partidos", len(con_partidos))
+    m2.metric("Partidos", int(mapa["partidos"].sum()))
+    m3.metric("Goles", int(mapa["goles"].sum()))
+
+    # Mapa de burbujas: el tamaño es el número de partidos y el color el número de goles.
+    #   - Tamaño: la escala es la misma en todas las rondas (la burbuja más grande son los 9 partidos
+    #     del estadio con más partidos del Mundial), para que se vea que en una eliminatoria cada
+    #     estadio tiene 1 o 2 partidos. px.scatter_geo dibuja con size_max la burbuja más grande de
+    #     los datos que recibe, así que ajustamos size_max al máximo de la ronda. El área de la
+    #     burbuja es proporcional al valor, por eso se usa la raíz cuadrada.
+    #   - Color: va de 0 al máximo de goles de un estadio en la ronda elegida. Si usáramos siempre
+    #     el máximo de todo el Mundial (30 goles), en una ronda suelta, donde un estadio tiene como
+    #     mucho 10 goles, todas las burbujas saldrían del mismo color claro y no se distinguirían.
+    #     El máximo de la escala va escrito en el título para que no haya confusión.
+    TAM_MAX = 34
+    tam = TAM_MAX * (con_partidos["partidos"].max() / totales["partidos"].max()) ** 0.5
+    tope_goles = int(con_partidos["goles"].max())
+    fig_mapa = px.scatter_geo(con_partidos, lat="latitud", lon="longitud", size="partidos", color="goles",
+                              size_max=tam, scope="north america", hover_name="nombre_busqueda",
+                              color_continuous_scale=["#cce3fd", "#519ced", "#0e3d7e"],
+                              range_color=[0, tope_goles],
+                              hover_data={"latitud": False, "longitud": False, "ciudad_partido": True,
+                                          "partidos": True, "goles": True, "goles_por_partido": True},
+                              labels={"ciudad_partido": "Ciudad", "partidos": "Partidos", "goles": "Goles",
+                                      "goles_por_partido": "Goles por partido"},
+                              title=(f"Partidos (tamaño) y goles (color, de 0 a {tope_goles}) por estadio - "
+                                     f"{ronda_elegida}"),
+                              height=650)
+    fig_mapa.update_traces(marker={"line": {"color": "#191919", "width": 1}, "opacity": 0.9},
+                           name="Estadio con partidos", showlegend=True)
+    # Los estadios sin partidos en esa ronda se dejan como un punto gris para no perder la referencia
+    fig_mapa.add_scattergeo(lat=sin_partidos["latitud"], lon=sin_partidos["longitud"],
+                            text=sin_partidos["nombre_busqueda"] + " (" + sin_partidos["ciudad_partido"] + ")",
+                            hovertemplate="%{text}<br>Sin partidos en esta ronda<extra></extra>",
+                            mode="markers", marker={"size": 7, "color": "#9c9c9c", "symbol": "x"},
+                            name="Estadio sin partidos en esta ronda", showlegend=True)
+    # Encuadramos el mapa en la zona donde están los estadios (de México a Canadá)
+    # y damos color a la tierra, al mar y a las fronteras para que se distingan bien los tres países
+    fig_mapa.update_geos(lataxis_range=[13, 57], lonaxis_range=[-132, -58], showcountries=True,
+                         countrycolor="#666666", showsubunits=True, subunitcolor="#c2c2c2",
+                         showland=True, landcolor="#e7e7e7", showocean=True, oceancolor="#f3f8fd",
+                         coastlinecolor="#9c9c9c", showlakes=False)
+    # dtick hace que la barra de color solo marque goles enteros
+    fig_mapa.update_layout(legend={"orientation": "h", "y": 1.0, "x": 0},
+                           coloraxis_colorbar={"title": "Goles", "dtick": max(1, tope_goles // 6)},
+                           margin={"l": 0, "r": 0, "b": 0}, separators=",.")
+    # scrollZoom=False para que al bajar por la página con la rueda del ratón no cambie el zoom del mapa
+    st.plotly_chart(fig_mapa, config={"scrollZoom": False})
+    st.caption("Tamaño: misma escala en todas las rondas (la burbuja más grande del Mundial son 9 partidos), por eso "
+               "en una eliminatoria las burbujas son pequeñas. Color: de 0 al máximo de goles de un estadio en la "
+               "ronda elegida. Los valores exactos salen al pasar el ratón y en la tabla de abajo.")
+
+    st.subheader("Coordenadas obtenidas de OpenStreetMap")
+    tabla_estadios = mapa[["nombre_busqueda", "ciudad_partido", "pais_partido", "latitud", "longitud",
+                           "pais_correcto", "partidos", "goles"]].sort_values("partidos", ascending=False)
+    tabla_estadios.columns = ["Estadio", "Ciudad", "País", "Latitud", "Longitud", "País comprobado",
+                              "Partidos", "Goles"]
+    st.dataframe(tabla_estadios, hide_index=True)
+
+    st.markdown("""
+**Conclusiones**
+- OpenStreetMap ha devuelto las coordenadas de los 16 estadios y en los 16 el país coincide con el del Excel.
+- Los estadios con más partidos son el de Nueva York/Nueva Jersey (MetLife) y el de Miami (Hard Rock), con 9 cada
+  uno. El de Miami es además el de más goles (30), seguido de Boston y Los Ángeles (28).
+- Estados Unidos concentra el torneo: 11 de los 16 estadios y 82 de los 104 partidos. Guadalajara es el estadio
+  con menos partidos (2).
+- Con el selector se ve cómo el torneo se va quedando en menos estadios: la fase de grupos se juega en los 16 y
+  desde los cuartos de final solo en estadios de Estados Unidos.
+""")
+    # Conclusiones (para quien lea solo el código):
+    # - Los 16 estadios tienen coordenadas y están en el país que dice el Excel.
+    # - MetLife y Hard Rock son los estadios con más partidos (9) y Hard Rock el de más goles (30).
