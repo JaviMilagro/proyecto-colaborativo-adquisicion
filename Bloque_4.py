@@ -1,3 +1,51 @@
+# Proyecto Mundial 2026 - Bloque 4
+# Adquisición y Visualización de Datos - Grupo 19
+# Consultas a las APIs de football-data.org y OpenStreetMap, análisis de las fechas de
+# nacimiento y de las 5 grandes ligas, y mapa de los estadios con Plotly y Streamlit
+#
+# Para ejecutarlo (desde la carpeta donde está este archivo):
+#   python -m streamlit run bloque_4.py
+#
+# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC26.xlsx (Bloque 1).
+# Las respuestas de las APIs se guardan en las carpetas cache_fd y cache_osm. Si esas carpetas
+# ya tienen los datos, el script no hace ninguna llamada y no necesita token. Para repetir la
+# descarga hay que borrar las carpetas y crear un archivo .env con la línea
+#   FOOTBALL_DATA_TOKEN=tu_token
+
+
+# =============================================================================
+# EJERCICIOS 2 y 5. Documentación de las APIs
+# =============================================================================
+# API de fútbol: football-data.org (opción 2 del enunciado), versión v4.
+#   - Documentación: https://www.football-data.org/documentation/quickstart
+#   - Se identifica cada llamada con la cabecera "X-Auth-Token" y el token que llega por correo.
+#   - El plan gratuito incluye 12 competiciones (entre ellas el Mundial "WC" y las cinco grandes
+#     ligas: "PD" España, "PL" Inglaterra, "BL1" Alemania, "SA" Italia y "FL1" Francia) y permite
+#     10 llamadas por minuto.
+#   - Consulta que usamos: /v4/competitions/{codigo}/teams?season={año}. Devuelve todos los equipos
+#     de la competición y dentro de cada equipo su plantilla ("squad"), con el id del jugador, el
+#     nombre, la posición, la fecha de nacimiento y la nacionalidad.
+#   - Elegimos esta API en vez de api-football.com porque el plan gratuito de api-football no deja
+#     consultar la temporada 2026 (responde "Free plans do not have access to this season") y
+#     además devuelve los jugadores de 20 en 20, con un límite de 100 llamadas al día.
+#   - Con football-data.org cada llamada trae una competición entera, así que bastan 6 llamadas:
+#     1 para el Mundial 2026 y 5 para las ligas. De las ligas pedimos la temporada 2025 (la
+#     2025-26), que es la última antes del Mundial y por tanto el club con el que cada jugador
+#     llegó al torneo.
+#   - El id del jugador es el mismo en el Mundial y en las ligas, así que podemos saber qué
+#     jugadores del Mundial juegan en una gran liga cruzando por id, sin depender de cómo esté
+#     escrito el nombre.
+#
+# API de mapas: OpenStreetMap.
+#   - La API v0.6 que indica el enunciado (https://wiki.openstreetmap.org/wiki/API_v0.6) sirve para
+#     editar el mapa y para pedir elementos por su id o por una zona, pero no busca sitios por su
+#     nombre. Para eso OpenStreetMap tiene su buscador oficial, Nominatim
+#     (https://nominatim.org/release-docs/latest/api/Search/), que trabaja sobre los mismos datos.
+#   - Consulta que usamos: https://nominatim.openstreetmap.org/search?q={nombre}&format=jsonv2
+#     Devuelve la latitud ("lat") y la longitud ("lon") del sitio. No necesita usuario ni clave.
+#   - Su política de uso pide como máximo 1 llamada por segundo y una cabecera "User-Agent" que
+#     identifique la aplicación. Son 16 estadios, así que hacemos 16 llamadas.
+
 import os
 import re
 import json
