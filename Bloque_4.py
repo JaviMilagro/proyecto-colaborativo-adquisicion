@@ -427,3 +427,157 @@ with pestana_nacimiento:
     #   20,4 % en el 4.º. Chi-cuadrado: p = 0,0035 por meses y p < 0,001 por trimestres.
     # - Dentro del Mundial el porcentaje no crece con la ronda alcanzada (p = 0,31), así que la fecha de
     #   nacimiento parece influir en llegar a ser profesional de élite y no en el éxito dentro del torneo.
+
+# =============================================================================
+# EJERCICIO 4. Jugadores de las cinco grandes ligas en el Mundial
+# =============================================================================
+with pestana_ligas:
+    st.header("Las cinco grandes ligas en el Mundial 2026")
+
+    # "Han disputado el Mundial" se puede entender de dos formas y damos las dos:
+    #   - estar convocado (en la lista de 26 de una selección): sale directamente de la API
+    #   - haber jugado al menos un partido: los partidos jugados están en el Excel del Bloque 1,
+    #     así que solo se puede saber para los jugadores emparejados por nombre
+    total_ligas = len(ligas)
+    en_grandes = mundial[mundial["liga"] != OTRAS]
+    emparejados = jugadores.dropna(subset=["id_api"])
+    emp_grandes = emparejados[emparejados["liga"] != OTRAS]
+    jugaron_grandes = (emp_grandes["partidos_jugados"] > 0).sum()
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Jugadores en las 5 grandes ligas (2025-26)", miles(total_ligas))
+    m2.metric("De ellos, convocados al Mundial 2026", len(en_grandes))
+    m3.metric("% de los jugadores del Mundial", num(len(en_grandes) / len(mundial) * 100) + " %")
+    m4.metric("Convocados que jugaron algún partido", num(jugaron_grandes / len(emp_grandes) * 100, 0) + " %")
+    st.caption(f"El último dato sale de los {len(emp_grandes)} convocados de grandes ligas que hemos podido "
+               f"emparejar por nombre con el Excel del Bloque 1: {jugaron_grandes} jugaron al menos un partido.")
+
+    # 4.1 Ligas más representadas. Barras horizontales ordenadas de mayor a menor, que es la forma
+    # más directa de comparar cinco cantidades. Cada liga lleva su color fijo.
+    por_liga = en_grandes["liga"].value_counts().reset_index()
+    por_liga.columns = ["liga", "jugadores"]
+    por_liga["plantillas"] = por_liga["liga"].map(ligas["liga"].value_counts())
+    por_liga["texto"] = por_liga["jugadores"].astype(str)
+    fig_ligas = px.bar(por_liga, x="jugadores", y="liga", orientation="h", color="liga", text="texto",
+                       color_discrete_map=COLORES_LIGAS,
+                       hover_data={"liga": False, "texto": False, "jugadores": True, "plantillas": True},
+                       labels={"jugadores": "Jugadores en el Mundial 2026", "liga": "",
+                               "plantillas": "Jugadores en la liga"},
+                       title="Jugadores del Mundial 2026 que juegan en cada gran liga")
+    fig_ligas.update_layout(showlegend=False, yaxis={"categoryorder": "total ascending"})
+    fig_ligas.update_xaxes(range=[0, 180])
+    st.plotly_chart(fig_ligas)
+
+    # 4.2 Distribución por selección. Barras apiladas: cada barra es una selección y se reparte
+    # entre las cinco ligas y el resto. Como todas las selecciones tienen 26 jugadores, las barras
+    # miden lo mismo y se pueden comparar directamente. Van ordenadas por el número de jugadores
+    # en grandes ligas para que se vea el escalón entre unas selecciones y otras.
+    reparto = mundial.groupby(["seleccion", "liga"]).size().reset_index(name="jugadores")
+    selecciones = sorted(mundial["seleccion"].unique())
+    en_grandes_sel = en_grandes.groupby("seleccion").size().reindex(selecciones, fill_value=0)
+    orden_sel = en_grandes_sel.sort_values(kind="stable").index.tolist()
+    fig_sel = px.bar(reparto, x="jugadores", y="seleccion", color="liga", orientation="h",
+                     color_discrete_map=COLORES_LIGAS,
+                     category_orders={"seleccion": orden_sel[::-1], "liga": list(LIGAS.values()) + [OTRAS]},
+                     hover_name="seleccion", hover_data={"seleccion": False, "liga": True, "jugadores": True},
+                     labels={"jugadores": "Jugadores (de 26)", "seleccion": "", "liga": "Liga"},
+                     title="Reparto de los 26 jugadores de cada selección por liga", height=1100)
+    fig_sel.update_xaxes(range=[0, 26], dtick=2)
+    fig_sel.update_layout(legend={"orientation": "h", "y": 1.03, "x": 0, "title": None})
+    st.plotly_chart(fig_sel)
+
+    # Detalle de una selección, con un selector por nombre
+    elegida = st.selectbox("Ver los jugadores de una selección", selecciones,
+                           index=selecciones.index("Spain"))
+    detalle = mundial[mundial["seleccion"] == elegida][["nombre_api", "posicion_api", "liga", "club_api"]]
+    detalle.columns = ["Jugador", "Posición", "Liga", "Club (API)"]
+    st.dataframe(detalle.sort_values(["Liga", "Jugador"]), hide_index=True)
+
+    # 4.3 Comparación con los Mundiales de 2018 y 2022 (datos del enunciado). Como el número
+    # total de jugadores cambia de un Mundial a otro, lo que se compara es el porcentaje. Va en
+    # un gráfico aparte del número de jugadores para no mezclar dos escalas en el mismo eje.
+    historico = pd.DataFrame({"mundial": ["2018 (32 selecciones)", "2022 (32 selecciones)", "2026 (48 selecciones)"],
+                              "total": [736, 831, len(mundial)],
+                              "grandes": [385, 417, len(en_grandes)]})
+    historico["otras"] = historico["total"] - historico["grandes"]
+    historico["porcentaje"] = historico["grandes"] / historico["total"] * 100
+    historico["texto"] = historico["porcentaje"].map(lambda v: num(v) + " %")
+
+    c1, c2 = st.columns(2)
+    fig_pct = px.bar(historico, x="mundial", y="porcentaje", text="texto",
+                     hover_data={"mundial": False, "texto": False, "porcentaje": False, "grandes": True, "total": True},
+                     labels={"mundial": "", "porcentaje": "% de jugadores en las 5 grandes ligas",
+                             "grandes": "En grandes ligas", "total": "Jugadores totales"},
+                     title="% de los jugadores de cada Mundial que juega en las 5 grandes ligas")
+    fig_pct.update_traces(marker_color="#257de0")
+    fig_pct.update_yaxes(range=[0, 100])
+    c1.plotly_chart(fig_pct)
+
+    largo = historico.melt(id_vars="mundial", value_vars=["grandes", "otras"], var_name="grupo", value_name="jugadores")
+    largo["grupo"] = largo["grupo"].map({"grandes": "5 grandes ligas", "otras": OTRAS})
+    fig_abs = px.bar(largo, x="mundial", y="jugadores", color="grupo", text="jugadores",
+                     color_discrete_map={"5 grandes ligas": "#257de0", OTRAS: "#c2c2c2"},
+                     hover_data={"mundial": False, "grupo": True, "jugadores": True},
+                     labels={"mundial": "", "jugadores": "Jugadores", "grupo": ""},
+                     title="Número de jugadores en cada Mundial")
+    fig_abs.update_yaxes(range=[0, 1300])
+    fig_abs.update_layout(legend={"orientation": "h", "y": 1.08, "x": 0})
+    c2.plotly_chart(fig_abs)
+
+    # Para ver cuánto pesa la ampliación separamos las 32 selecciones con más jugadores en grandes
+    # ligas de las otras 16. No sabemos qué 32 selecciones habrían ido a un Mundial sin ampliar, así
+    # que esto es el caso más favorable (un máximo), no lo que habría pasado de verdad.
+    mejores32 = en_grandes_sel.sort_values(ascending=False).head(32).sum()
+    resto16 = len(en_grandes) - mejores32
+    sin_ninguno = (en_grandes_sel == 0).sum()
+
+    with st.expander("Comprobaciones con el Excel del Bloque 1"):
+        st.markdown(
+            f"- De los {miles(len(jugadores))} jugadores del Excel hemos emparejado por nombre con la API "
+            f"{miles(len(emparejados))} ({len(emparejados) / len(jugadores) * 100:.0f} %). Los que faltan son sobre "
+            f"todo de selecciones donde las dos fuentes escriben los nombres de forma muy distinta (Jordania, Irak, "
+            f"Estados Unidos, Egipto, Arabia Saudí y Catar). Además, en varias selecciones (por ejemplo Argentina, "
+            f"Austria, Brasil, Canadá, Marruecos o Países Bajos) la lista de 26 de la API y la del Excel se "
+            f"diferencian en algún jugador.\n"
+            f"- Entre los emparejados hay {len(emp_grandes)} de grandes ligas y {jugaron_grandes} de ellos "
+            f"({jugaron_grandes / len(emp_grandes) * 100:.0f} %) jugaron al menos un partido del Mundial.\n"
+            f"- En la tabla se puede comparar el club que da la API con el club del Excel (columna club_jugador) "
+            f"para los jugadores de grandes ligas. Coinciden en todos menos uno (Keito Nakamura: Reims en el Excel "
+            f"y Rennes en la API), así que el cruce por id es fiable. En el otro sentido, hay algún jugador con "
+            f"club de gran liga en el Excel que la API no trae en la plantilla de ese club, así que el total de "
+            f"485 puede quedarse corto en unos pocos jugadores.")
+        comprobar = emp_grandes[["nombre_jugador", "seleccion_nacional", "club_jugador", "club_api", "liga",
+                                 "partidos_jugados"]]
+        comprobar.columns = ["Jugador", "Selección", "Club (Excel)", "Club (API)", "Liga", "Partidos jugados"]
+        st.dataframe(comprobar.sort_values(["Selección", "Jugador"]), hide_index=True)
+
+    st.markdown(f"""
+**Conclusiones**
+- De los {miles(total_ligas)} jugadores de las cinco grandes ligas, {len(en_grandes)} estuvieron en el Mundial 2026. Son el
+  {num(len(en_grandes) / len(mundial) * 100)} % de los 1.248 jugadores del torneo.
+- La liga más representada es con diferencia la Premier League (159 jugadores), seguida de la Bundesliga (102),
+  LaLiga (80), la Ligue 1 (78) y la Serie A (66).
+- El reparto por selección es muy desigual. España, Inglaterra y Alemania tienen 25 de sus 26 jugadores en grandes
+  ligas y Francia 24, mientras que {sin_ninguno} selecciones (Curazao, Irán, Irak, Panamá y Catar) no tienen ninguno
+  y otras 6 solo tienen uno.
+- Sí ha habido impacto de la ampliación: el porcentaje baja del 52,3 % (2018) y el 50,2 % (2022) al
+  {num(len(en_grandes) / len(mundial) * 100)} % en 2026, aunque en número hay más jugadores de grandes ligas que en
+  los dos Mundiales anteriores ({len(en_grandes)} frente a 385 y 417). De 2018 a 2022 el total de jugadores ya subió de
+  736 a 831 porque las listas pasaron de 23 a 26 jugadores, y el porcentaje casi no cambió.
+- La bajada se debe a las selecciones que entran con la ampliación y no a que las grandes ligas pesen menos: las 32
+  selecciones con más jugadores en grandes ligas suman {mejores32} de 832 ({num(mejores32 / 832 * 100)} %), y las otras 16
+  solo aportan {resto16} de 416 ({num(resto16 / 416 * 100)} %). Es el caso más favorable, porque no sabemos qué 32
+  selecciones se habrían clasificado, pero enseña que el porcentaje se hunde por abajo.
+- También se nota en los resultados: en las selecciones eliminadas en la fase de grupos solo el 12,7 % de los
+  jugadores está en una gran liga y en las cuatro semifinalistas el 90,4 %. No sube en todas las rondas (46,2 % en
+  las eliminadas en dieciseisavos y 33,7 % en las de octavos), pero la diferencia entre los extremos es enorme.
+""")
+    # Conclusiones (para quien lea solo el código):
+    # - 485 de los 1.248 jugadores del Mundial (38,9 %) juegan en una de las cinco grandes ligas.
+    #   Premier 159, Bundesliga 102, LaLiga 80, Ligue 1 78 y Serie A 66.
+    # - En 2018 eran el 52,3 % y en 2022 el 50,2 %. La bajada viene de la ampliación a 48
+    #   selecciones: las 32 selecciones con más jugadores en grandes ligas suman 457 de 832 (54,9 %)
+    #   y las otras 16 solo 28 de 416 (6,7 %).
+    # - Las plantillas de la API incluyen a todos los jugadores inscritos durante la temporada
+    #   (también canteranos), por eso las ligas suman 3.232 jugadores. Si un jugador cambió de liga
+    #   en el mercado de invierno la API lo da en una sola, así que no se cuenta dos veces.
