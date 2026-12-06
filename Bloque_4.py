@@ -275,3 +275,155 @@ st.caption("Datos: football-data.org (plantillas del Mundial 2026 y de las cinco
 
 pestana_nacimiento, pestana_ligas, pestana_mapa = st.tabs(
     ["Ejercicio 3. Fecha de nacimiento", "Ejercicio 4. Grandes ligas", "Ejercicios 6 y 7. Estadios"])
+
+# =============================================================================
+# EJERCICIO 3. Fecha de nacimiento de los jugadores del Mundial
+# =============================================================================
+with pestana_nacimiento:
+    st.header("¿Nacen más futbolistas del Mundial a principios de año?")
+
+    # Para este ejercicio usamos las fechas tal cual vienen de la API, sin pasar por los nombres
+    # del Excel: tenemos la fecha de 1.247 de los 1.248 jugadores (solo falta Findlay Curtis, de
+    # Escocia, que la API trae vacía). Con el 99,9 % de los jugadores la muestra es prácticamente
+    # la población entera, así que es representativa.
+    con_fecha = mundial.dropna(subset=["fecha_nacimiento"]).copy()
+    con_fecha["mes"] = con_fecha["fecha_nacimiento"].dt.month
+    con_fecha["trimestre"] = con_fecha["fecha_nacimiento"].dt.quarter
+
+    MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+    TRIMESTRES = ["1.º (ene-mar)", "2.º (abr-jun)", "3.º (jul-sep)", "4.º (oct-dic)"]
+    # Días de cada mes (febrero con 28,25 por los bisiestos). Si la fecha de nacimiento no
+    # influyera, en cada mes nacería una parte de jugadores proporcional a sus días.
+    DIAS_MES = pd.Series([31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], index=range(1, 13))
+    DIAS_TRIMESTRE = pd.Series([90.25, 91, 92, 92], index=range(1, 5))
+
+    st.subheader("Distribución de los nacimientos a lo largo del año")
+    col1, col2 = st.columns(2)
+    agrupar = col1.selectbox("Agrupar por", ["Mes", "Trimestre"])
+    posicion = col2.selectbox("Posición", ["Todas"] + list(POSICIONES_API.values()))
+
+    filtrados = con_fecha
+    if posicion != "Todas":
+        filtrados = filtrados[filtrados["posicion_api"] == posicion]
+
+    # El tope del eje vertical es fijo para cada forma de agrupar. Está puesto por encima del
+    # valor más alto que sale con cualquier posición (13,1 % por meses con los porteros y 33,1 %
+    # por trimestres), así no cambia con el filtro y ninguna barra se corta.
+    if agrupar == "Mes":
+        columna, etiquetas, dias, tope = "mes", MESES, DIAS_MES, 16
+    else:
+        columna, etiquetas, dias, tope = "trimestre", TRIMESTRES, DIAS_TRIMESTRE, 40
+
+    # Jugadores nacidos en cada periodo. reindex pone un 0 en los periodos sin ningún jugador.
+    observados = filtrados[columna].value_counts().reindex(dias.index, fill_value=0)
+    esperados = dias / dias.sum() * len(filtrados)
+    tabla = pd.DataFrame({"periodo": etiquetas, "jugadores": observados.values,
+                          "porcentaje": observados.values / len(filtrados) * 100,
+                          "esperado": dias.values / dias.sum() * 100})
+
+    # Prueba chi-cuadrado: compara los jugadores que hay en cada periodo con los que habría si
+    # todos los días del año fueran igual de probables. Si el p-valor es menor que 0,05 la
+    # diferencia es demasiado grande para ser casualidad.
+    estadistico, p_valor = chisquare(observados.values, esperados.values)
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Jugadores con fecha", len(filtrados))
+    m2.metric("Nacidos de enero a junio", num((filtrados["mes"] <= 6).mean() * 100) + " %")
+    m3.metric("Nacidos en el 1.er trimestre", num((filtrados["trimestre"] == 1).mean() * 100) + " %")
+    m4.metric(f"p-valor (chi-cuadrado = {num(estadistico)})", num(p_valor, 4))
+
+    # La prueba chi-cuadrado solo es fiable si se esperan al menos 5 jugadores en cada periodo
+    if esperados.min() < 5:
+        st.warning("Con estos filtros quedan muy pocos jugadores por periodo (menos de 5 esperados) "
+                   "y el p-valor no es fiable.")
+
+    # Gráfico de barras: es una variable con pocas categorías ordenadas (meses o trimestres) y lo
+    # que se compara es la altura de cada una con lo esperado. Usamos porcentajes y no número de
+    # jugadores para que el eje vertical sea siempre el mismo aunque se cambien los filtros.
+    # Los rombos marcan lo que le tocaría a cada periodo por sus días.
+    fig_nac = px.bar(tabla, x="periodo", y="porcentaje",
+                     hover_data={"periodo": False, "jugadores": True, "porcentaje": ":.1f", "esperado": ":.1f"},
+                     labels={"periodo": agrupar + " de nacimiento", "porcentaje": "% de los jugadores",
+                             "jugadores": "Jugadores", "esperado": "% esperado"},
+                     title=f"Jugadores del Mundial 2026 según su {agrupar.lower()} de nacimiento")
+    fig_nac.update_traces(marker_color="#257de0", name="Jugadores del Mundial", showlegend=True)
+    fig_nac.add_scatter(x=tabla["periodo"], y=tabla["esperado"], mode="markers",
+                        name="Esperado por días del periodo", hoverinfo="skip",
+                        marker={"symbol": "diamond", "size": 11, "color": "#f47230"})
+    fig_nac.update_yaxes(range=[0, tope])
+    # separators=",." hace que Plotly escriba los decimales con coma
+    fig_nac.update_layout(legend={"orientation": "h", "y": 1.08, "x": 0}, separators=",.")
+    st.plotly_chart(fig_nac)
+
+    st.subheader("Relación con el éxito deportivo (todos los jugadores)")
+
+    # Relación con el éxito deportivo: para cada ronda alcanzada, qué parte de los jugadores de
+    # esas selecciones nació en la primera mitad del año. Si el efecto creciera con el éxito,
+    # las barras subirían hacia la derecha.
+    por_ronda = con_fecha.groupby("ronda_alcanzada").agg(
+        jugadores=("mes", "size"),
+        primer_semestre=("mes", lambda m: (m <= 6).mean() * 100)).reindex(list(RONDAS.values())[:5]).reset_index()
+    por_ronda["texto"] = por_ronda["primer_semestre"].map(lambda v: num(v) + " %")
+    fig_ronda = px.bar(por_ronda, x="ronda_alcanzada", y="primer_semestre", text="texto",
+                       hover_data={"ronda_alcanzada": False, "jugadores": True, "primer_semestre": False,
+                                   "texto": False},
+                       labels={"ronda_alcanzada": "Ronda alcanzada por la selección",
+                               "primer_semestre": "% nacidos de enero a junio", "jugadores": "Jugadores"},
+                       title="Nacidos en la primera mitad del año según lo lejos que llegó su selección")
+    # el porcentaje va escrito encima de cada barra para que no lo tape la línea de lo esperado
+    fig_ronda.update_traces(marker_color="#257de0", name="Jugadores del Mundial", showlegend=True,
+                            textposition="outside")
+    # la línea marca el 49,6 % que saldría por los días que tiene la primera mitad del año
+    esperado_semestre = DIAS_MES[:6].sum() / DIAS_MES.sum() * 100
+    fig_ronda.add_scatter(x=por_ronda["ronda_alcanzada"], y=[esperado_semestre] * len(por_ronda), mode="lines",
+                          line={"dash": "dash", "color": "#f47230", "width": 2}, hoverinfo="skip",
+                          name="Esperado por días (" + num(esperado_semestre) + " %)")
+    fig_ronda.update_yaxes(range=[0, 70])
+    fig_ronda.update_layout(legend={"orientation": "h", "y": 1.08, "x": 0})
+    st.plotly_chart(fig_ronda)
+
+    # Para no decirlo a ojo, comprobamos con otra prueba chi-cuadrado si la ronda alcanzada y haber
+    # nacido en la primera o en la segunda mitad del año tienen relación. chi2_contingency es la
+    # versión para tablas de dos variables (aquí 5 rondas por 2 mitades del año).
+    tabla_rondas = pd.crosstab(con_fecha["ronda_alcanzada"], con_fecha["mes"] <= 6)
+    p_rondas = chi2_contingency(tabla_rondas)[1]
+    st.markdown(f"**Prueba chi-cuadrado entre ronda alcanzada y mitad del año de nacimiento:** p-valor = "
+                f"{num(p_rondas, 2)}. Al ser mayor que 0,05 no se puede decir que haya relación.")
+
+    # Lo mismo jugador a jugador: los que jugaron algún partido frente a los que no jugaron.
+    # Aquí sí hacen falta los minutos del Excel, así que solo entran los jugadores que hemos
+    # podido emparejar por nombre con la API.
+    emparejados = jugadores.dropna(subset=["fecha_nacimiento"])
+    jugaron = emparejados[emparejados["partidos_jugados"] > 0]
+    no_jugaron = emparejados[emparejados["partidos_jugados"] == 0]
+    st.markdown(
+        f"**Jugador a jugador.** Tenemos emparejados por nombre y con fecha {miles(len(emparejados))} de los "
+        f"{miles(len(jugadores))} "
+        f"jugadores del Excel ({len(emparejados) / len(jugadores) * 100:.0f} %). De los {len(jugaron)} que jugaron "
+        f"al menos un partido, el {num((jugaron['fecha_nacimiento'].dt.month <= 6).mean() * 100)} % nació de enero a "
+        f"junio; de los {len(no_jugaron)} que no jugaron, el "
+        f"{num((no_jugaron['fecha_nacimiento'].dt.month <= 6).mean() * 100)} %.")
+
+    st.markdown("""
+**Conclusiones**
+- Sí hay más jugadores nacidos a principios de año. De los 1.247 jugadores con fecha, el 55,2 % nació de enero
+  a junio (lo esperado por días es el 49,6 %) y el 28,8 % en el primer trimestre frente al 20,4 % en el cuarto.
+- La diferencia no es casualidad: la prueba chi-cuadrado da un p-valor de 0,0035 por meses y menor de 0,001 por
+  trimestres. Los tres meses con menos jugadores son octubre, noviembre y diciembre.
+- Por posición, donde más se ve es en los porteros (60,7 % nacidos de enero a junio). Al separar por posiciones
+  quedan menos jugadores: por meses ninguna es significativa por sí sola y por trimestres lo son los porteros
+  (p = 0,005) y los defensas (p = 0,009).
+- En cambio, dentro del Mundial no se ve que llegar más lejos vaya unido a nacer antes: el porcentaje va del
+  50 % al 59 % según la ronda, sin un orden claro, y la prueba chi-cuadrado entre las dos variables da un
+  p-valor de 0,31. Los grupos de las últimas rondas son además pequeños (104 jugadores).
+- Hay que tener en cuenta que lo "esperado" supone que nacen los mismos niños todos los días del año y que en
+  todos los países las categorías inferiores se cortan el 1 de enero, y eso no es exactamente así.
+- La explicación habitual es el "efecto de la edad relativa": en las categorías inferiores los nacidos en enero
+  compiten con chicos casi un año menores y es más fácil que los seleccionen. Nuestros datos encajan con que ese
+  efecto ayuda a llegar a la élite, pero no demuestran que una vez allí siga dando ventaja.
+""")
+    # Conclusiones (se repiten aquí para quien lea solo el código):
+    # - 55,2 % nacidos de enero a junio frente al 49,6 % esperado; 28,8 % en el 1.er trimestre y
+    #   20,4 % en el 4.º. Chi-cuadrado: p = 0,0035 por meses y p < 0,001 por trimestres.
+    # - Dentro del Mundial el porcentaje no crece con la ronda alcanzada (p = 0,31), así que la fecha de
+    #   nacimiento parece influir en llegar a ser profesional de élite y no en el éxito dentro del torneo.
