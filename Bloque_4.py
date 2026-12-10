@@ -6,11 +6,14 @@
 # Para ejecutarlo (desde la carpeta donde está este archivo):
 #   python -m streamlit run Bloque_4.py
 #
-# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC26.xlsx.
-# Las respuestas de las APIs se guardan en las carpetas cache_fd y cache_osm. Si esas carpetas
-# ya tienen los datos, el script no hace ninguna llamada y no necesita token. Para repetir la
-# descarga hay que borrar las carpetas: el script pide entonces el token de football-data.org
-# en la terminal desde la que se lanzó Streamlit ("Escribe tu token:").
+# En la misma carpeta tienen que estar los Excel de partidos y de jugadores del Bloque 1
+# (partidosWC26.xlsx y jugadoresWC26.xlsx o jugadoresWC2026.xlsx).
+#
+# La primera vez el script descarga los datos de las APIs y pide el token de football-data.org
+# EN LA TERMINAL desde la que se ha lanzado (no en el navegador). Tarda algo más de un minuto
+# porque respeta los límites de llamadas de las dos APIs. Las respuestas se guardan en las
+# carpetas cache_fd y cache_osm, así que las siguientes veces ya no pide el token ni hace
+# ninguna llamada.
 
 
 # =============================================================================
@@ -109,14 +112,21 @@ def miles(valor):
 # 1. Consultas a las APIs
 # =============================================================================
 
-# st.cache_resource hace que el token se pida una sola vez aunque falten varias respuestas.
-# El token no se escribe en el código ni se guarda en ningún archivo: solo está en memoria
-# mientras la aplicación está abierta.
-@st.cache_resource
-def leer_token():
-    # se escribe en la terminal desde la que se lanzó Streamlit
-    token = input("Escribe tu token: ").strip()
-    return token if token else None
+# El token no se escribe en el código porque es personal: lo teclea quien ejecuta el script.
+# Se guarda en esta variable para pedirlo una sola vez aunque se hagan varias llamadas.
+token = None
+
+
+def pedir_token():
+    global token
+    if token is None:
+        # input() pregunta en la terminal, por eso avisamos también en la página
+        aviso = st.empty()
+        aviso.info("Escribe tu token de football-data.org en la terminal desde la que has lanzado "
+                   "el script y pulsa Enter. La descarga tarda algo más de un minuto.")
+        token = input("Escribe tu token: ").strip()
+        aviso.empty()
+    return token
 
 
 def plantillas(competicion, temporada):
@@ -127,10 +137,7 @@ def plantillas(competicion, temporada):
         with open(ruta, encoding="utf-8") as f:
             return json.load(f)
 
-    token = leer_token()
-    if token is None:
-        st.error(f"Falta {ruta} y no se ha escrito ningún token en la terminal")
-        st.stop()
+    token = pedir_token()
     respuesta = requests.get(URL_FUTBOL + f"competitions/{competicion}/teams",
                              params={"season": temporada},
                              headers={"X-Auth-Token": token}, timeout=60)
@@ -247,7 +254,12 @@ def emparejar(jugadores, mundial):
 @st.cache_data
 def cargar_datos():
     partidos = pd.read_excel("partidosWC26.xlsx")
-    jugadores = pd.read_excel("jugadoresWC26.xlsx")
+    # El enunciado llama al Excel de jugadores jugadoresWC2026.xlsx y el de resultados del Bloque 1
+    # que nos pasaron se llama jugadoresWC26.xlsx, así que aceptamos cualquiera de los dos nombres
+    if os.path.exists("jugadoresWC26.xlsx"):
+        jugadores = pd.read_excel("jugadoresWC26.xlsx")
+    else:
+        jugadores = pd.read_excel("jugadoresWC2026.xlsx")
 
     # En partidos hay rondas con espacios de sobra y un país escrito "usa" en minúsculas
     partidos["ronda"] = partidos["ronda"].str.strip()
