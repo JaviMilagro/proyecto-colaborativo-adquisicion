@@ -4,13 +4,13 @@
 # nacimiento y de las 5 grandes ligas, y mapa de los estadios con Plotly y Streamlit
 #
 # Para ejecutarlo (desde la carpeta donde está este archivo):
-#   python -m streamlit run bloque_4.py
+#   python -m streamlit run Bloque_4.py
 #
-# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC26.xlsx (Bloque 1).
+# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC26.xlsx.
 # Las respuestas de las APIs se guardan en las carpetas cache_fd y cache_osm. Si esas carpetas
 # ya tienen los datos, el script no hace ninguna llamada y no necesita token. Para repetir la
-# descarga hay que borrar las carpetas y crear un archivo .env con la línea
-#   FOOTBALL_DATA_TOKEN=tu_token
+# descarga hay que borrar las carpetas: el script pide entonces el token de football-data.org
+# en la terminal desde la que se lanzó Streamlit ("Escribe tu token:").
 
 
 # =============================================================================
@@ -109,14 +109,14 @@ def miles(valor):
 # 1. Consultas a las APIs
 # =============================================================================
 
+# st.cache_resource hace que el token se pida una sola vez aunque falten varias respuestas.
+# El token no se escribe en el código ni se guarda en ningún archivo: solo está en memoria
+# mientras la aplicación está abierta.
+@st.cache_resource
 def leer_token():
-    # el token no se escribe en el código: se lee del archivo .env, que no se sube al repositorio
-    if os.path.exists(".env"):
-        with open(".env", encoding="utf-8") as f:
-            for linea in f:
-                if linea.startswith("FOOTBALL_DATA_TOKEN="):
-                    return linea.split("=", 1)[1].strip()
-    return None
+    # se escribe en la terminal desde la que se lanzó Streamlit
+    token = input("Escribe tu token: ").strip()
+    return token if token else None
 
 
 def plantillas(competicion, temporada):
@@ -129,7 +129,7 @@ def plantillas(competicion, temporada):
 
     token = leer_token()
     if token is None:
-        st.error(f"Falta {ruta} y no hay token. Crea un archivo .env con FOOTBALL_DATA_TOKEN=tu_token")
+        st.error(f"Falta {ruta} y no se ha escrito ningún token en la terminal")
         st.stop()
     respuesta = requests.get(URL_FUTBOL + f"competitions/{competicion}/teams",
                              params={"season": temporada},
