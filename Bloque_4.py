@@ -6,7 +6,7 @@
 # Para ejecutarlo (desde la carpeta donde está este archivo):
 #   python -m streamlit run bloque_4.py
 #
-# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC26.xlsx (Bloque 1).
+# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC2026.xlsx (Bloque 1).
 # Las respuestas de las APIs se guardan en las carpetas cache_fd y cache_osm. Si esas carpetas
 # ya tienen los datos, el script no hace ninguna llamada y no necesita token. Para repetir la
 # descarga hay que borrar las carpetas y crear un archivo .env con la línea
@@ -245,7 +245,7 @@ def emparejar(jugadores, mundial):
 @st.cache_data
 def cargar_datos():
     partidos = pd.read_excel("partidosWC26.xlsx")
-    jugadores = pd.read_excel("jugadoresWC26.xlsx")
+    jugadores = pd.read_excel("jugadoresWC2026.xlsx")
 
     # En partidos hay rondas con espacios de sobra y un país escrito "usa" en minúsculas
     partidos["ronda"] = partidos["ronda"].str.strip()
