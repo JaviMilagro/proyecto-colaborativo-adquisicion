@@ -6,7 +6,7 @@
 # Para ejecutarlo (desde la carpeta donde está este archivo):
 #   python -m streamlit run bloque_4.py
 #
-# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC2026.xlsx (Bloque 1).
+# En la misma carpeta tienen que estar partidosWC26.xlsx y jugadoresWC26.xlsx (Bloque 1).
 # Las respuestas de las APIs se guardan en las carpetas cache_fd y cache_osm. Si esas carpetas
 # ya tienen los datos, el script no hace ninguna llamada y no necesita token. Para repetir la
 # descarga hay que borrar las carpetas y crear un archivo .env con la línea
@@ -104,6 +104,7 @@ def miles(valor):
     # escribe un número entero con punto en los miles
     return f"{valor:,}".replace(",", ".")
 
+
 # =============================================================================
 # 1. Consultas a las APIs
 # =============================================================================
@@ -176,6 +177,7 @@ def coordenadas(nombre):
     sitio = resultados[0]
     return float(sitio["lat"]), float(sitio["lon"]), sitio["address"]["country_code"].upper()
 
+
 # =============================================================================
 # 2. Carga y preparación de los datos
 # =============================================================================
@@ -245,7 +247,7 @@ def emparejar(jugadores, mundial):
 @st.cache_data
 def cargar_datos():
     partidos = pd.read_excel("partidosWC26.xlsx")
-    jugadores = pd.read_excel("jugadoresWC2026.xlsx")
+    jugadores = pd.read_excel("jugadoresWC26.xlsx")
 
     # En partidos hay rondas con espacios de sobra y un país escrito "usa" en minúsculas
     partidos["ronda"] = partidos["ronda"].str.strip()
@@ -323,6 +325,7 @@ st.caption("Datos: football-data.org (plantillas del Mundial 2026 y de las cinco
 
 pestana_nacimiento, pestana_ligas, pestana_mapa = st.tabs(
     ["Ejercicio 3. Fecha de nacimiento", "Ejercicio 4. Grandes ligas", "Ejercicios 6 y 7. Estadios"])
+
 
 # =============================================================================
 # EJERCICIO 3. Fecha de nacimiento de los jugadores del Mundial
@@ -475,6 +478,7 @@ with pestana_nacimiento:
     #   20,4 % en el 4.º. Chi-cuadrado: p = 0,0035 por meses y p < 0,001 por trimestres.
     # - Dentro del Mundial el porcentaje no crece con la ronda alcanzada (p = 0,31), así que la fecha de
     #   nacimiento parece influir en llegar a ser profesional de élite y no en el éxito dentro del torneo.
+
 
 # =============================================================================
 # EJERCICIO 4. Jugadores de las cinco grandes ligas en el Mundial
@@ -629,6 +633,7 @@ with pestana_ligas:
     # - Las plantillas de la API incluyen a todos los jugadores inscritos durante la temporada
     #   (también canteranos), por eso las ligas suman 3.232 jugadores. Si un jugador cambió de liga
     #   en el mercado de invierno la API lo da en una sola, así que no se cuenta dos veces.
+
 
 # =============================================================================
 # EJERCICIOS 6 y 7. Estadios del Mundial en el mapa
